@@ -253,14 +253,17 @@ static void uppercase(char *text)
 void ble_prov_config_device_name(char *out, size_t out_cap)
 {
     device_info_config_t *info = (device_info_config_t *)buffer_calloc(1, sizeof(*info));
-    const char *name = "";
-    const char *mac = "";
+    // Copies of the two fields used below: the block goes back before they are read
+    char name[sizeof(info->device_name)];
+    char mac[sizeof(info->mac_address)];
 
-    out[0] = '\0';
+    name[0] = '\0';
+    mac[0]  = '\0';
+    out[0]  = '\0';
     if (info != NULL) {
         if (json_config_get_device_info_config(info) == AICAM_OK) {
-            name = info->device_name;
-            mac  = info->mac_address;
+            snprintf(name, sizeof(name), "%s", info->device_name);
+            snprintf(mac, sizeof(mac), "%s", info->mac_address);
         }
         buffer_free(info);
     }

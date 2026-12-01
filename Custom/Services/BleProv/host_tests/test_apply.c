@@ -112,6 +112,23 @@ static void applies_only_what_the_last_request_stored(void)
 }
 #endif
 
+static void apply_spends_the_plan(void)
+{
+    // The plan holds the passwords of the request: once it was applied there
+    // is nothing left to bring up, and nothing left to read
+    const char *ctx = "apply spends the plan";
+    config_call_t call = set_call("{\"wifi\":{\"ssid\":\"Office\",\"password\":\"secret12\"}}", ctx);
+
+    expect_ok(&call, ctx);
+    call_free(&call);
+    ble_prov_config_apply();
+
+    uint32_t before = calls_total();
+
+    ble_prov_config_apply();
+    CHECK(calls_total() == before, ctx, "a second apply brings nothing up");
+}
+
 #if NETIF_ETH_WAN_IS_ENABLE
 static void eth_boot_apply_restores_a_stored_static_address(void)
 {
@@ -155,6 +172,8 @@ void test_apply(void)
 #endif
     fake_reset();
     retries_the_wifi_join_without_the_access_point();
+    fake_reset();
+    apply_spends_the_plan();
     fake_reset();
 #if BLE_PROV_TEST_ALL_INTERFACES
     applies_only_what_the_last_request_stored();

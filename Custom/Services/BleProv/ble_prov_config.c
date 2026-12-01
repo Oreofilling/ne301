@@ -1213,6 +1213,8 @@ void ble_prov_config_apply(void)
         ret = communication_switch_type(g_plan.comm_type, NULL);
         LOG_SVC_INFO(LOG_TAG "apply comm type %s: %d\r\n", communication_type_to_string(g_plan.comm_type), (int)ret);
     }
+    // The plan is spent, and it held the passwords of the request
+    memset(&g_plan, 0, sizeof(g_plan));
 }
 
 // ==================== config.get ====================

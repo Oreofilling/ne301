@@ -41,7 +41,8 @@ void ble_prov_config_set(const cJSON *sections, cJSON *data, ct_prov_result_t *r
 /// @brief config.get: currently stored values, secrets left out
 void ble_prov_config_get(cJSON *data, ct_prov_result_t *result);
 
-/// @brief Bring up what the last successful ble_prov_config_set() stored.
+/// @brief Bring up what the last successful ble_prov_config_set() stored, then
+///        forget it (the plan holds the passwords of the request).
 ///        Blocking (network joins, type switch): run it on its own thread.
 void ble_prov_config_apply(void);
 

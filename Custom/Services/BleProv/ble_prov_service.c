@@ -304,8 +304,11 @@ static void cb_config_set(void *user, const cJSON *sections, cJSON *data, ct_pro
     (void)user;
     ble_prov_config_set(sections, data, result);
     if (result->code == CTPROV_OK) {
-        // Stored: bring it up on the apply thread so this link stays responsive
+        // Stored: bring it up on the apply thread so this link stays responsive.
+        // BUSY is raised here, not by the apply thread: this thread can see the
+        // next request before that thread gets to run.
         g_prov.delivered = true;
+        ble_prov_config_set_applying(true);
         apply_request();
     }
 }
@@ -505,8 +508,8 @@ static void ble_prov_apply_thread(void *argument)
 
     for (;;) {
         osSemaphoreAcquire(g_prov.apply_sem, osWaitForever);
-        ble_prov_config_set_applying(true);
         ble_prov_config_apply();
+        // BUSY was raised by the thread that stored the configuration
         ble_prov_config_set_applying(false);
     }
 }
@@ -522,6 +525,7 @@ static void apply_request(void)
         };
         if (osThreadNew(ble_prov_apply_thread, NULL, &apply_attr) == NULL) {
             LOG_SVC_ERROR(LOG_TAG "apply thread unavailable\r\n");
+            ble_prov_config_set_applying(false);
             return;
         }
         g_prov.apply_thread_started = true;

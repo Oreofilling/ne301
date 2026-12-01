@@ -735,6 +735,12 @@ aicam_bool_t ble_prov_service_is_active(void)
     return (g_prov.state != PROV_OFF) ? AICAM_TRUE : AICAM_FALSE;
 }
 
+void ble_prov_service_factory_reset(void)
+{
+    // Runs on the caller's thread; the device restarts right afterwards
+    ble_prov_config_reset_persisted();
+}
+
 aicam_result_t ble_prov_service_init(void *config)
 {
     (void)config;

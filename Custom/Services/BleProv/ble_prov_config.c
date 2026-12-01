@@ -918,6 +918,18 @@ void ble_prov_config_eth_boot_apply(void)
     buffer_free(store);
 }
 
+void ble_prov_config_reset_persisted(void)
+{
+    ble_prov_eth_store_t store;
+
+    // Nothing of the last config.set is left to apply after the restart
+    memset(&g_plan, 0, sizeof(g_plan));
+    (void)storage_nvs_delete(NVS_USER, BLE_PROV_ETH_NVS_KEY);
+    if (storage_nvs_read(NVS_USER, BLE_PROV_ETH_NVS_KEY, &store, sizeof(store)) == (int)sizeof(store)) {
+        LOG_SVC_WARN(LOG_TAG "the Ethernet settings outlived the reset\r\n");
+    }
+}
+
 static aicam_result_t persist_halow(void)
 {
     network_service_config_t *net = (network_service_config_t *)buffer_calloc(1, sizeof(*net));

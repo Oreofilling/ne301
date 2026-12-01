@@ -49,6 +49,11 @@ void ble_prov_config_apply(void);
 ///        starts from its compiled-in DHCP defaults).
 void ble_prov_config_eth_boot_apply(void);
 
+/// @brief Forget what this module stores outside the JSON configuration, for
+///        a factory reset: today the Ethernet/PoE IP settings. Call it after
+///        the JSON configuration itself was restored. Pairing keys are kept.
+void ble_prov_config_reset_persisted(void);
+
 /// @brief Forget the scan snapshot (the cursor is only valid within a connection)
 void ble_prov_config_scan_reset(void);
 

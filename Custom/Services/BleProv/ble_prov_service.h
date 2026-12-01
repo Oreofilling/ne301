@@ -31,6 +31,14 @@ void ble_prov_service_toggle(void);
  */
 aicam_bool_t ble_prov_service_is_active(void);
 
+/**
+ * @brief Drop what the service stored outside the JSON configuration (the
+ *        Ethernet/PoE IP settings written over CT-Prov): part of a factory
+ *        reset. The BLE pairing keys are kept, so a host that still holds its
+ *        bond reconnects without pairing again.
+ */
+void ble_prov_service_factory_reset(void);
+
 #ifdef __cplusplus
 }
 #endif

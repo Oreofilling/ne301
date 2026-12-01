@@ -180,6 +180,40 @@ static void survives_read_failures(void)
     call_free(&get);
 }
 
+#if NETIF_ETH_WAN_IS_ENABLE
+static void factory_reset_forgets_the_ethernet_settings(void)
+{
+    // The Ethernet settings live in a record of their own, outside the JSON
+    // configuration the factory reset restores: they have to go with it.
+    const char *ctx = "factory reset";
+    config_call_t set = set_call("{\"wifi\":{\"ssid\":\"Office\"},\"ethernet\":" PAYLOAD_ETH_STATIC "}", ctx);
+
+    expect_ok(&set, ctx);
+    call_free(&set);
+
+    ble_prov_config_reset_persisted();
+
+    config_call_t get = get_call();
+
+    expect_ok(&get, ctx);
+    CHECK(item_of(get.data, "ethernet") == NULL, ctx, "ethernet is back to its compiled-in default, got %s",
+          (item_of(get.data, "ethernet") != NULL) ? harness_json_print(item_of(get.data, "ethernet"), ctx) : "");
+    call_free(&get);
+
+    uint32_t before = calls_total();
+
+    ble_prov_config_eth_boot_apply();
+    CHECK(calls_total() == before, ctx, "nothing is restored at the next boot");
+
+    // what the JSON configuration holds is the caller's business
+    config_call_t wifi = get_call();
+
+    CHECK(strcmp(item_of(item_of(wifi.data, "wifi"), "ssid")->valuestring, "Office") == 0, ctx,
+          "the Wi-Fi settings are not this call's to touch");
+    call_free(&wifi);
+}
+#endif
+
 static void agrees_with_the_golden_shape(void)
 {
     const char *ctx = "env-resp-config-get";
@@ -219,6 +253,10 @@ void test_get(void)
     wifi_is_the_most_recently_used_network();
     fake_reset();
     survives_read_failures();
+    fake_reset();
+#if NETIF_ETH_WAN_IS_ENABLE
+    factory_reset_forgets_the_ethernet_settings();
+#endif
     fake_reset();
     agrees_with_the_golden_shape();
 }

@@ -154,7 +154,9 @@ static void store_known_network(const char *ssid, const char *password, const ch
 
 aicam_result_t communication_store_wifi_credentials(const char *ssid, const char *password, const char *bssid)
 {
-    fake_record("store_wifi ssid=%s pw=%s bssid=%s", ssid, password, (bssid != NULL) ? bssid : "-");
+    // The length, not the value: the production code never logs a password either
+    fake_record("store_wifi ssid=%s pw=%ubytes bssid=%s", ssid, (unsigned)strlen(password),
+                (bssid != NULL) ? bssid : "-");
     if (fake_failing("store_wifi")) {
         return fake.fail_code;
     }

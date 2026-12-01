@@ -133,7 +133,7 @@ static void apply_spends_the_plan(void)
 static void eth_boot_apply_restores_a_stored_static_address(void)
 {
     const char *ctx = "eth boot apply";
-    uint8_t damaged[17] = {0};
+    uint8_t record[64];
     config_call_t call = set_call("{\"ethernet\":" PAYLOAD_ETH_STATIC "}", ctx);
 
     expect_ok(&call, ctx);
@@ -153,10 +153,23 @@ static void eth_boot_apply_restores_a_stored_static_address(void)
     ble_prov_config_eth_boot_apply();
     CHECK(calls_total() == before, ctx, "DHCP is the compiled-in default: nothing to restore");
 
-    storage_nvs_write(NVS_USER, "bleprov_eth", damaged, sizeof(damaged));
-    before = calls_total();    // the fake records the direct write too
-    ble_prov_config_eth_boot_apply();
-    CHECK(calls_total() == before, ctx, "a record without the magic is ignored");
+    // Two damaged records are ignored: one of the right length without the
+    // magic, and one of a length the store never writes
+    int record_len = storage_nvs_read(NVS_USER, "bleprov_eth", record, sizeof(record));
+
+    CHECK(record_len > 0, ctx, "the DHCP request left a record, got %d bytes", record_len);
+    if (record_len > 0) {
+        memset(record, 0, sizeof(record));
+        storage_nvs_write(NVS_USER, "bleprov_eth", record, (size_t)record_len);
+        before = calls_total();    // the fake records the direct write too
+        ble_prov_config_eth_boot_apply();
+        CHECK(calls_total() == before, ctx, "a record without the magic is ignored");
+
+        storage_nvs_write(NVS_USER, "bleprov_eth", record, (size_t)(record_len - 1));
+        before = calls_total();
+        ble_prov_config_eth_boot_apply();
+        CHECK(calls_total() == before, ctx, "a record of another length is ignored");
+    }
 }
 #endif
 

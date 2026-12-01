@@ -19,9 +19,10 @@
 #define NETIF_PW_VALUE_SIZE                 (65)
 #define NETIF_HALOW_COUNTRY_CODE_LEN        (16U)
 
-// Interface switches of the build. The HaLow one can be overridden on the
-// compiler command line (the real header guards it with #ifndef too), which is
-// how run.sh builds the "no HaLow" profile.
+// Interface switches of the build. Only the HaLow one can be overridden on a
+// real compiler command line (the real header guards it with #ifndef too).
+// The other two are plain defines there: run.sh overrides them to test a
+// Wi-Fi-only build, which the firmware itself gets by editing the header.
 #ifndef NETIF_ETH_WAN_IS_ENABLE
 #define NETIF_ETH_WAN_IS_ENABLE             (1)
 #endif

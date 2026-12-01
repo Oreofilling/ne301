@@ -109,7 +109,7 @@ static void stores_a_single_section(void)
 
     expect_ok(&call, ctx);
     expect_data(&call, "{\"stored\":[\"wifi\"],\"apply\":\"reconnect\"}", ctx);
-    CHECK(calls_total() == 1 && strcmp(fake_call(0), "store_wifi ssid=Office pw=secret12 bssid=-") == 0, ctx,
+    CHECK(calls_total() == 1 && strcmp(fake_call(0), "store_wifi ssid=Office pw=8bytes bssid=-") == 0, ctx,
           "%u device calls, the first is '%s'", calls_total(), fake_call(0));
     CHECK(fake.known_network_count == 1 && strcmp(fake.known_networks[0].ssid, "Office") == 0, ctx, "known network");
     call_free(&call);
@@ -126,7 +126,7 @@ static void stores_every_section_of_one_request(void)
                 "{\"stored\":[\"wifi\",\"cellular\",\"halow\",\"ethernet\",\"comm\",\"mqtt\",\"webhook\"],"
                 "\"apply\":\"reconnect\"}",
                 ctx);
-    CHECK(strcmp(fake_call(0), "store_wifi ssid=Office pw=secret12 bssid=AA:BB:CC:DD:EE:FF") == 0, ctx,
+    CHECK(strcmp(fake_call(0), "store_wifi ssid=Office pw=8bytes bssid=AA:BB:CC:DD:EE:FF") == 0, ctx,
           "call 0 is '%s'", fake_call(0));
     CHECK(fake_call_count("store_cellular") == 1 && fake_call_count("set_network_config") == 1, ctx,
           "cellular and halow are stored");

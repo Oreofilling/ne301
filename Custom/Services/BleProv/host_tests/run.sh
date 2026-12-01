@@ -79,7 +79,8 @@ $CTPROV_SRC harness.c $CJSON_DIR/cJSON.c"
 build_and_run test_config "" $CONFIG_SOURCES
 
 # The same suite on a Wi-Fi-only build: the sections the capabilities leave out
-# must be refused by config.set and comm.type.
+# must be refused by config.set and comm.type. The firmware gets that build by
+# editing netif_manager.h; only its HaLow switch is a command-line define.
 # shellcheck disable=SC2086
 build_and_run test_config_wifi_only "-DNETIF_WIFI_HALOW_IS_ENABLE=0 -DNETIF_4G_CAT1_IS_ENABLE=0 \
 -DNETIF_ETH_WAN_IS_ENABLE=0" $CONFIG_SOURCES

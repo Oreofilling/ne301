@@ -19,6 +19,7 @@
 #define LOG_TAG "[BLE_PROV] "
 
 #define BLE_PROV_WINDOW_MS           (5U * 60U * 1000U)  ///< advertising stays on this long after a double click
+#define BLE_PROV_WINDOW_MAX_MS       (30U * 60U * 1000U) ///< the window never outlives this, whatever connects
 #define BLE_PROV_RECONNECT_GRACE_MS  (60U * 1000U)       ///< advertising resumes this long after a link drops mid-session
 #define BLE_PROV_SESSION_IDLE_MS     (5U * 60U * 1000U)  ///< a silent link is dropped after this
 #define BLE_PROV_TICK_MS             2000U
@@ -69,6 +70,7 @@ static struct {
     bool delivered;         ///< a config.set was stored in this window
     bool close_pending;     ///< session.close answered; drop the link
     bool led_held;
+    uint32_t window_opened_ms;   ///< the window ends at most BLE_PROV_WINDOW_MAX_MS after this
     uint32_t window_deadline;
     uint32_t last_activity;
     uint8_t tx_message_id;
@@ -470,9 +472,10 @@ static void adv_start(void)
 static void window_open(void)
 {
     session_reset();
-    g_prov.delivered       = false;
-    g_prov.window_deadline = (uint32_t)rtc_get_uptime_ms() + BLE_PROV_WINDOW_MS;
-    g_prov.last_activity   = (uint32_t)rtc_get_uptime_ms();
+    g_prov.delivered        = false;
+    g_prov.last_activity    = (uint32_t)rtc_get_uptime_ms();
+    g_prov.window_opened_ms = g_prov.last_activity;
+    g_prov.window_deadline  = g_prov.last_activity + BLE_PROV_WINDOW_MS;
 
     led_take();
     if (ble_prov_prepare()) {
@@ -591,6 +594,14 @@ static void handle_tick(uint32_t now)
 {
     // Keep the device awake and its AP up while the window is open
     web_server_ap_sleep_timer_reset();
+
+    // Every connection moves the deadline out, so that a reconnecting client
+    // is not cut off. This end does not move: whoever keeps connecting, the
+    // window is over this long after the button was pressed.
+    if ((uint32_t)(now - g_prov.window_opened_ms) >= BLE_PROV_WINDOW_MAX_MS) {
+        window_close("open for too long");
+        return;
+    }
 
     // A client that stopped writing leaves half a packet behind: drop it once
     // it is past the timeout instead of waiting for its next write

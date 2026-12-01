@@ -540,8 +540,7 @@ static void handle_write(const ble_prov_write_t *item)
     g_prov.state       = PROV_READY;
     g_prov.last_activity = now;
 
-    if (ct_prov_assembler_timed_out(&g_rx, now)) {
-        ct_prov_assembler_reset(&g_rx);
+    if (ct_prov_assembler_expire(&g_rx, now)) {
         send_protocol_error(CTPROV_ERR_INVALID_MESSAGE, "fragment reassembly timeout");
     }
     feed = ct_prov_assembler_feed(&g_rx, item->data, item->len, now, &packet, &reason);
@@ -592,6 +591,12 @@ static void handle_tick(uint32_t now)
 {
     // Keep the device awake and its AP up while the window is open
     web_server_ap_sleep_timer_reset();
+
+    // A client that stopped writing leaves half a packet behind: drop it once
+    // it is past the timeout instead of waiting for its next write
+    if (ct_prov_assembler_expire(&g_rx, now)) {
+        send_protocol_error(CTPROV_ERR_INVALID_MESSAGE, "fragment reassembly timeout");
+    }
 
     if (!sl_ble_gatt_profile_is_valid()) {
         // A recovery path rebooted the Wi-Fi chip: database, callbacks and

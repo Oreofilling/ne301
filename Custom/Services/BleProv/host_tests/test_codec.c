@@ -141,6 +141,31 @@ static void test_missing_last_times_out(void)
           "must time out at +3000 ms from the first fragment");
 }
 
+/* The service drops a stalled reassembly when its periodic tick finds it past
+ * the timeout, without waiting for the client's next write. */
+static void test_expire_drops_a_timed_out_assembly(void)
+{
+    const ct_prov_fragment_vector_t *v = &k_frag_missing_last;
+    ct_prov_packet_t packet = {0};
+
+    ct_prov_assembler_reset(&s_assembler);
+    CHECK(!ct_prov_assembler_expire(&s_assembler, 99999), "expire", "an idle assembler has nothing to drop");
+
+    for (size_t f = 0; f < v->frame_count; f++) {
+        (void)ct_prov_assembler_feed(&s_assembler, v->frames[f].data, (uint16_t)v->frames[f].len, 5000, &packet, NULL);
+    }
+    CHECK(!ct_prov_assembler_expire(&s_assembler, 7999), "expire", "nothing is dropped before the timeout");
+    CHECK(ct_prov_assembler_expire(&s_assembler, 8000), "expire", "the stalled assembly is dropped at the timeout");
+    CHECK(!ct_prov_assembler_expire(&s_assembler, 9000), "expire", "the drop happens once");
+
+    // idle again: the next first fragment starts a new packet instead of
+    // being taken for a duplicate
+    ct_prov_feed_result_t st = ct_prov_assembler_feed(&s_assembler, v->frames[0].data, (uint16_t)v->frames[0].len,
+                                                      9000, &packet, NULL);
+    CHECK(st == CTPROV_FEED_ASSEMBLING, "expire", "a new first fragment is accepted after the drop");
+    CHECK(!ct_prov_assembler_expire(&s_assembler, 9000), "expire", "the new assembly has its own timeout");
+}
+
 /* Section 5: the receiver validates only order, header consistency and the
  * 4096 cap, never the local view of fragment_payload_max. */
 static void test_accepts_short_and_oversized_nonfinal_fragments(void)
@@ -312,6 +337,7 @@ int main(void)
     test_golden_vectors_reject();
     test_assembler_idle_after_rejection();
     test_missing_last_times_out();
+    test_expire_drops_a_timed_out_assembly();
     test_accepts_short_and_oversized_nonfinal_fragments();
     test_malformed_frames_rejected();
     test_slicer_layout_and_roundtrip();

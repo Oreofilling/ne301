@@ -18,7 +18,8 @@
 #define BLE_PROV_PROTOCOL_VERSION    1
 
 /// @brief CT-Prov device name ("<MODEL>-<MAC suffix>"): the stored device name
-///        when it already follows the pattern, else derived from the MAC.
+///        when it is already the name of this model, "<NE301>-<6 hex digits>",
+///        else derived from the MAC.
 void ble_prov_config_device_name(char *out, size_t out_cap);
 
 /// @brief Fill data with the device.info result

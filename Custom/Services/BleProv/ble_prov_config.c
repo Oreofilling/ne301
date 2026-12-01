@@ -250,6 +250,25 @@ static void uppercase(char *text)
 
 // ==================== device identity ====================
 
+/// @brief True for "<MODEL>-<6 hex digits>" with the model of this firmware.
+///        device.info.model has to match the prefix of the device name, and
+///        the suffix is what the advertisement reports as the address suffix.
+static bool name_is_this_model(const char *name)
+{
+    static const char prefix[] = BLE_PROV_MODEL_NAME "-";
+    const char *suffix = name + sizeof(prefix) - 1;
+
+    if (strncmp(name, prefix, sizeof(prefix) - 1) != 0) {
+        return false;
+    }
+    for (; *suffix != '\0'; suffix++) {
+        if (!isxdigit((unsigned char)*suffix)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void ble_prov_config_device_name(char *out, size_t out_cap)
 {
     device_info_config_t *info = (device_info_config_t *)buffer_calloc(1, sizeof(*info));
@@ -267,7 +286,7 @@ void ble_prov_config_device_name(char *out, size_t out_cap)
         }
         buffer_free(info);
     }
-    if (sl_ble_ctprov_name_is_valid(name)) {
+    if (sl_ble_ctprov_name_is_valid(name) && name_is_this_model(name)) {
         strncpy(out, name, out_cap - 1);
         out[out_cap - 1] = '\0';
         return;

@@ -89,6 +89,32 @@ static void name_follows_the_stored_name_when_it_fits(void)
     }
 }
 
+static void name_of_a_renamed_device_keeps_the_model(void)
+{
+    // A stored name is only this device's CT-Prov name when its prefix is the
+    // model of device.info and its suffix is the address suffix the
+    // advertisement carries (protocol section 15).
+    const char *ctx = "device name of a renamed device";
+    static const struct {
+        const char *stored;
+        const char *expected;
+    } rows[] = {
+        {"NE301-ABCDEF", "NE301-ABCDEF"},
+        {"CAM01-ABCDEF", "NE301-2A3539"},
+        {"NE301-GHIJKL", "NE301-2A3539"},
+    };
+
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        fake_copy_text(fake.device_name, sizeof(fake.device_name), rows[i].stored);
+        config_call_t call = info_call();
+
+        CHECK(strcmp(call_string(&call, "device_name"), rows[i].expected) == 0, ctx, "stored '%s': device.info reports %s, want %s",
+              rows[i].stored, call_string(&call, "device_name"), rows[i].expected);
+        CHECK(strcmp(call_string(&call, "model"), "NE301") == 0, ctx, "the model stays NE301");
+        call_free(&call);
+    }
+}
+
 static void answers_when_the_device_info_cannot_be_read(void)
 {
     const char *ctx = "device.info unreadable";
@@ -134,6 +160,8 @@ void test_info(void)
     reports_one_power_source();
     fake_reset();
     name_follows_the_stored_name_when_it_fits();
+    fake_reset();
+    name_of_a_renamed_device_keeps_the_model();
     fake_reset();
     answers_when_the_device_info_cannot_be_read();
     fake_reset();

@@ -24,6 +24,8 @@
 #define BLE_PROV_SESSION_IDLE_MS     (5U * 60U * 1000U)  ///< a silent link is dropped after this
 #define BLE_PROV_TICK_MS             2000U
 #define BLE_PROV_NWP_READY_WAIT_MS   10000U              ///< double click right after boot: wait for the Wi-Fi chip
+#define BLE_PROV_WORKER_EXIT_WAIT_MS 1000U               ///< a factory reset waits this long for the worker to leave
+#define BLE_PROV_WORKER_EXIT_POLL_MS 50U
 #define BLE_PROV_WRITE_QUEUE_LEN     8U
 #define BLE_PROV_FRAME_MAX           (SL_BLE_GATT_ATT_VALUE_MAX + CTPROV_FRAG_HEADER_SIZE)
 
@@ -77,7 +79,7 @@ static struct {
     char name[SL_CTPROV_NAME_MAX_LEN + 1];
     uint32_t wq_head;       ///< consumed by the service thread
     uint32_t wq_tail;       ///< produced by the HAL thread
-    osThreadId_t worker;
+    volatile osThreadId_t worker;   ///< NULL once the worker has left its loop
     osEventFlagsId_t events;
     osTimerId_t timer;
     osSemaphoreId_t apply_sem;
@@ -677,6 +679,7 @@ static void ble_prov_worker(void *argument)
             handle_tick((uint32_t)rtc_get_uptime_ms());
         }
     }
+    g_prov.worker = NULL;
 }
 
 static void ble_prov_tick(void *argument)
@@ -753,7 +756,19 @@ aicam_bool_t ble_prov_service_is_active(void)
 
 void ble_prov_service_factory_reset(void)
 {
-    // Runs on the caller's thread; the device restarts right afterwards
+    uint32_t waited = 0;
+
+    // End any session first. The worker is the only one that stores the
+    // settings, and it may be in the middle of a config.set: wait until it
+    // has left, so that nothing stores them again between here and the restart
+    (void)ble_prov_service_stop();
+    while (g_prov.worker != NULL && waited < BLE_PROV_WORKER_EXIT_WAIT_MS) {
+        osDelay(BLE_PROV_WORKER_EXIT_POLL_MS);
+        waited += BLE_PROV_WORKER_EXIT_POLL_MS;
+    }
+    if (g_prov.worker != NULL) {
+        LOG_SVC_WARN(LOG_TAG "the worker is still busy after %u ms, dropping the settings anyway\r\n", waited);
+    }
     ble_prov_config_reset_persisted();
 }
 
@@ -822,7 +837,6 @@ aicam_result_t ble_prov_service_stop(void)
     if (g_prov.state != PROV_OFF) {
         window_close("service stopped");
     }
-    g_prov.worker = NULL;
     return AICAM_OK;
 }
 

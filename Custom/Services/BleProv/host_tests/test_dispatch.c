@@ -504,6 +504,84 @@ static void test_bad_shapes_render_error_events(void)
     frame_reset();
 }
 
+/* The JSON parser recurses once per nesting level, on a small worker stack:
+ * a deep packet has to be turned away before it reaches the parser. */
+
+/// @brief A config.get request whose data nests the keys a, b, c ... up to
+///        the given depth, the envelope counted: depth 8 is
+///        {"id":..,"op":..,"data":{"a":{"b":{"c":{"d":{"e":{"f":{"g":1}}}}}}}}.
+static void nested_request(char *out, size_t cap, int depth)
+{
+    size_t used = (size_t)snprintf(out, cap, "{\"id\":2,\"op\":\"config.get\",\"data\":");
+
+    for (int i = 0; i < depth - 1; i++) {
+        used += (size_t)snprintf(out + used, cap - used, "{\"%c\":", 'a' + i);
+    }
+    used += (size_t)snprintf(out + used, cap - used, "1");
+    for (int i = 0; i < depth; i++) {
+        out[used++] = '}';
+    }
+    out[used] = '\0';
+}
+
+static void test_deep_nesting_is_refused_before_parsing(void)
+{
+    static char deep[4096];
+    char boundary[128];
+    size_t used = 0;
+
+    // a config.set whose wifi section nests 200 arrays deep
+    used += (size_t)snprintf(deep + used, sizeof(deep) - used,
+                             "{\"id\":1,\"op\":\"config.set\",\"data\":{\"wifi\":");
+    for (size_t i = 0; i < 200; i++) {
+        deep[used++] = '[';
+    }
+    for (size_t i = 0; i < 200; i++) {
+        deep[used++] = ']';
+    }
+    used += (size_t)snprintf(deep + used, sizeof(deep) - used, "}}}");
+
+    frame_reset();
+    uint16_t len = ct_prov_dispatch_request(&s_session, &s_backend, (const uint8_t *)deep, (uint16_t)used, s_out,
+                                            OUT_CAP);
+
+    CHECK(len > 0, "deep nesting", "an answer must render");
+    cJSON *resp = len > 0 ? parse_response(s_out, len, "deep nesting") : NULL;
+
+    if (resp != NULL) {
+        check_error_event(resp, 0, "deep nesting");
+        const cJSON *message = cJSON_GetObjectItemCaseSensitive(
+            cJSON_GetObjectItemCaseSensitive(resp, "data"), "message");
+
+        CHECK(cJSON_IsString(message) && strstr(message->valuestring, "nesting") != NULL, "deep nesting",
+              "refused for its nesting, not after a parse: '%s'",
+              cJSON_IsString(message) ? message->valuestring : "");
+        cJSON_Delete(resp);
+    }
+    check_only_callback_ran(-1, "deep nesting");
+    frame_reset();
+
+    // eight levels, the envelope counted, still go through; nine do not
+    nested_request(boundary, sizeof(boundary), 8);
+    cJSON *ok = run_request(boundary, "eight levels");
+
+    if (ok != NULL) {
+        check_envelope(ok, 2, "config.get.result", true, NULL, NULL, "eight levels");
+        cJSON_Delete(ok);
+    }
+    check_only_callback_ran(CB_CONFIG_GET, "eight levels");
+    frame_reset();
+
+    nested_request(boundary, sizeof(boundary), 9);
+    resp = run_request(boundary, "nine levels");
+    if (resp != NULL) {
+        check_error_event(resp, 0, "nine levels");
+        cJSON_Delete(resp);
+    }
+    check_only_callback_ran(-1, "nine levels");
+    frame_reset();
+}
+
 static void test_envelope_shape_edges(void)
 {
     static const struct {
@@ -671,6 +749,7 @@ int main(void)
     test_error_vectors();
     test_id_boundaries_accepted();
     test_bad_shapes_render_error_events();
+    test_deep_nesting_is_refused_before_parsing();
     test_envelope_shape_edges();
     test_long_unknown_op_does_not_overflow();
     test_protocol_error_event_shape_and_seq();

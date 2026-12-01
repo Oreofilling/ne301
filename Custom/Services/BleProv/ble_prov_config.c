@@ -710,6 +710,32 @@ static ct_prov_err_t validate_ethernet(const cJSON *section, ct_prov_result_t *r
     return CTPROV_OK;
 }
 
+/// @brief Look up a network by the name the config schema uses (section 7).
+/// @return false when the name is not one of them, or this build leaves that
+///         interface out: the network sections of the capabilities follow the
+///         same switches.
+static bool comm_type_of(const char *name, communication_type_t *type)
+{
+    static const struct {
+        const char *name;
+        communication_type_t type;
+        bool enabled;
+    } networks[] = {
+        { "wifi",     COMM_TYPE_WIFI,     true },
+        { "cellular", COMM_TYPE_CELLULAR, NETIF_4G_CAT1_IS_ENABLE != 0 },
+        { "halow",    COMM_TYPE_HALOW,    NETIF_WIFI_HALOW_IS_ENABLE != 0 },
+        { "ethernet", COMM_TYPE_POE,      NETIF_ETH_WAN_IS_ENABLE != 0 },
+    };
+
+    for (size_t i = 0; i < sizeof(networks) / sizeof(networks[0]); i++) {
+        if (strcmp(networks[i].name, name) == 0) {
+            *type = networks[i].type;
+            return networks[i].enabled;
+        }
+    }
+    return false;
+}
+
 static ct_prov_err_t validate_comm(const cJSON *section, ct_prov_result_t *result)
 {
     static const char *const allowed[] = { "type", NULL };
@@ -721,8 +747,7 @@ static ct_prov_err_t validate_comm(const cJSON *section, ct_prov_result_t *resul
     err = get_string(section, "type", "comm", type, sizeof(type), true, sizeof(type) - 1, result);
     if (err != CTPROV_OK) return err;
 
-    g_plan.comm_type = communication_type_from_string(type);
-    if (g_plan.comm_type == COMM_TYPE_NONE) {
+    if (!comm_type_of(type, &g_plan.comm_type)) {
         return fail(result, CTPROV_ERR_INVALID_ARGUMENT, "comm.type '%s' is not a declared network", type);
     }
     g_plan.sections |= SEC_COMM;
@@ -986,15 +1011,16 @@ void ble_prov_config_set(const cJSON *sections, cJSON *data, ct_prov_result_t *r
     static const struct {
         const char *name;
         uint32_t bit;
+        bool enabled;    ///< an interface this build leaves out is not declared either
         ct_prov_err_t (*validate)(const cJSON *section, ct_prov_result_t *result);
     } table[] = {
-        { "wifi",     SEC_WIFI,     validate_wifi     },
-        { "cellular", SEC_CELLULAR, validate_cellular },
-        { "halow",    SEC_HALOW,    validate_halow    },
-        { "ethernet", SEC_ETHERNET, validate_ethernet },
-        { "comm",     SEC_COMM,     validate_comm     },
-        { "mqtt",     SEC_MQTT,     validate_mqtt     },
-        { "webhook",  SEC_WEBHOOK,  validate_webhook  },
+        { "wifi",     SEC_WIFI,     true,                             validate_wifi     },
+        { "cellular", SEC_CELLULAR, NETIF_4G_CAT1_IS_ENABLE != 0,     validate_cellular },
+        { "halow",    SEC_HALOW,    NETIF_WIFI_HALOW_IS_ENABLE != 0,  validate_halow    },
+        { "ethernet", SEC_ETHERNET, NETIF_ETH_WAN_IS_ENABLE != 0,     validate_ethernet },
+        { "comm",     SEC_COMM,     true,                             validate_comm     },
+        { "mqtt",     SEC_MQTT,     true,                             validate_mqtt     },
+        { "webhook",  SEC_WEBHOOK,  true,                             validate_webhook  },
     };
     ct_prov_err_t err = CTPROV_OK;
     aicam_result_t ret = AICAM_OK;
@@ -1019,7 +1045,7 @@ void ble_prov_config_set(const cJSON *sections, cJSON *data, ct_prov_result_t *r
         for (i = 0; i < sizeof(table) / sizeof(table[0]) && strcmp(table[i].name, name) != 0; i++) {
             // find the section
         }
-        if (i >= sizeof(table) / sizeof(table[0])) {
+        if (i >= sizeof(table) / sizeof(table[0]) || !table[i].enabled) {
             err = fail(result, CTPROV_ERR_SECTION_NOT_SUPPORTED, "section '%s' is not configurable on this device", name);
             break;
         }
@@ -1103,6 +1129,7 @@ static void apply_cellular(void)
 
 static void apply_halow(void)
 {
+#if NETIF_WIFI_HALOW_IS_ENABLE
     netif_config_t *cfg = (netif_config_t *)buffer_calloc(1, sizeof(*cfg));
 
     if (cfg == NULL) {
@@ -1120,6 +1147,7 @@ static void apply_halow(void)
         (void)nm_set_netif_cfg(NETIF_NAME_WIFI_HALOW, cfg);
     }
     buffer_free(cfg);
+#endif
 }
 
 void ble_prov_config_apply(void)

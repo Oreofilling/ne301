@@ -32,7 +32,9 @@ void ble_prov_config_capabilities(cJSON *data, ct_prov_result_t *result);
 void ble_prov_config_scan(const char *section, const char *cursor, cJSON *data, ct_prov_result_t *result);
 
 /// @brief config.set: validate every section, then persist all of them
-///        (nothing is written when any section fails validation)
+///        (nothing is written when any section fails validation). A section
+///        the capabilities of this build do not declare, and a comm.type that
+///        is not one of its network sections, are refused.
 void ble_prov_config_set(const cJSON *sections, cJSON *data, ct_prov_result_t *result);
 
 /// @brief config.get: currently stored values, secrets left out

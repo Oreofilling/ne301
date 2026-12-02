@@ -64,11 +64,20 @@ the `session.close` answer the device drops the link. The capabilities answer
 is `communication.capabilities.result`; every other answer is
 `<operation>.result`.
 
-The sections a build declares follow its network interfaces
-(`NETIF_*_IS_ENABLE` in `netif_manager.h`). A `config.set` for a section the
-capabilities do not list answers `SECTION_NOT_SUPPORTED`, and `comm.type`
-takes only `wifi`, `cellular`, `halow` or `ethernet` for interfaces the build
-has.
+The network sections follow the modules the unit has, not what the build was
+compiled with: the communication service reports a network as available once
+the module for it is up (`communication_get_available_modules()`), and a
+network without its module is not declared. The same decides what `config.set`
+takes: a section the capabilities do not list answers
+`SECTION_NOT_SUPPORTED`, and `comm.type` takes only networks the unit has.
+The `comm` section is declared only when two or more networks are available;
+with a single network there is nothing to choose.
+
+A module counts as present once its start-up has finished, which can take
+a while after boot; the service waits at most 30 seconds before it decides
+which network to connect. The capabilities are worked out for every request:
+one before a module is up does not list it, a later one does. A client that
+reads them once per connection will not offer that module in the session.
 
 A request is parsed only when it nests at most eight levels deep; a deeper one
 is answered with a `protocol.error` (`INVALID_MESSAGE`). The protocol needs

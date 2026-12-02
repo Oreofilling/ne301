@@ -59,7 +59,7 @@ cJSON *caps_section(const config_call_t *call, const char *name);
 bool caps_has_field(const cJSON *section, const char *field);
 /// @brief True when both objects hold exactly the same key names.
 bool same_keys(const cJSON *a, const cJSON *b);
-/// @brief True when the capabilities of this build declare the section.
+/// @brief True when the capabilities of this unit declare the section.
 bool section_declared(const char *name);
 /// @brief Name of the first section of a config.set JSON ("" when there is none).
 const char *section_of_json(const char *json);

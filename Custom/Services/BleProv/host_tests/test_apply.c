@@ -25,6 +25,7 @@ static void brings_up_the_stored_sections_in_order(void)
     const char *ctx = "apply order";
     const char *expected[] = {
         "apply_wifi ssid=Office bssid=AA:BB:CC:DD:EE:FF",
+        "apply_cellular",
         "set_netif_cfg hw mode=0",
         "set_netif_cfg wn mode=0",
         "mqtt_reload",
@@ -37,7 +38,7 @@ static void brings_up_the_stored_sections_in_order(void)
     uint32_t before = calls_total();
 
     ble_prov_config_apply();
-    // the network sections first, then the selector (config schema section 7)
+    // the network sections first (the unit has every module), then the selector (config schema section 7)
     expect_calls_from(before, expected, sizeof(expected) / sizeof(expected[0]), ctx);
 }
 #endif
@@ -48,7 +49,6 @@ static void applies_cellular_only_when_the_module_is_present(void)
     const char *ctx = "apply cellular";
     const char *json = "{\"cellular\":{\"apn\":\"cmiot.iot\"}}";
 
-    fake.cellular_available = true;
     config_call_t call = set_call(json, ctx);
 
     expect_ok(&call, ctx);
@@ -59,13 +59,16 @@ static void applies_cellular_only_when_the_module_is_present(void)
     CHECK(calls_total() == before + 1 && strcmp(fake_call(before), "apply_cellular") == 0, ctx,
           "the module is present: '%s'", fake_call(before));
 
+    // The module was there when the settings were stored and is gone by the
+    // time they are applied
     fake_reset();
     call = set_call(json, ctx);
     expect_ok(&call, ctx);
     call_free(&call);
+    fake.available_types &= ~(1u << COMM_TYPE_CELLULAR);
     before = calls_total();
     ble_prov_config_apply();
-    CHECK(calls_total() == before, ctx, "no cellular module: the settings wait");
+    CHECK(calls_total() == before, ctx, "no cellular module any more: the settings wait");
 }
 #endif
 
@@ -130,6 +133,24 @@ static void apply_spends_the_plan(void)
 }
 
 #if NETIF_ETH_WAN_IS_ENABLE
+static void applies_ethernet_only_while_the_module_is_present(void)
+{
+    const char *ctx = "apply ethernet";
+    const char *json = "{\"ethernet\":" PAYLOAD_ETH_STATIC "}";
+    config_call_t call = set_call(json, ctx);
+
+    expect_ok(&call, ctx);
+    call_free(&call);
+
+    // The module was there when the address was stored and is gone by the
+    // time it is applied
+    fake.available_types &= ~(1u << COMM_TYPE_POE);
+    uint32_t before = calls_total();
+
+    ble_prov_config_apply();
+    CHECK(calls_total() == before, ctx, "no PoE module: the address waits for the module, got '%s'", fake_call(before));
+}
+
 static void eth_boot_apply_restores_a_stored_static_address(void)
 {
     const char *ctx = "eth boot apply";
@@ -193,6 +214,8 @@ void test_apply(void)
 #endif
     fake_reset();
 #if NETIF_ETH_WAN_IS_ENABLE
+    applies_ethernet_only_while_the_module_is_present();
+    fake_reset();
     eth_boot_apply_restores_a_stored_static_address();
 #endif
 }

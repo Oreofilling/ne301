@@ -61,13 +61,34 @@ communication_type_t communication_get_preferred_type(void)
 
 aicam_bool_t communication_is_type_available(communication_type_t type)
 {
-    switch (type) {
-        case COMM_TYPE_WIFI: return AICAM_TRUE;
-        case COMM_TYPE_CELLULAR: return fake.cellular_available ? AICAM_TRUE : AICAM_FALSE;
-        case COMM_TYPE_HALOW: return AICAM_TRUE;
-        case COMM_TYPE_POE: return AICAM_TRUE;
-        default: return AICAM_FALSE;
+    // Like the real service: nothing but the networks of the unit
+    if (type == COMM_TYPE_NONE || type >= COMM_TYPE_MAX) {
+        return AICAM_FALSE;
     }
+    return (fake.available_types & (1u << type)) ? AICAM_TRUE : AICAM_FALSE;
+}
+
+aicam_result_t communication_get_available_modules(communication_type_info_t *types, uint32_t max_count, uint32_t *actual_count)
+{
+    uint32_t count = 0;
+
+    if (types == NULL || actual_count == NULL) {
+        return AICAM_ERROR_INVALID_PARAM;
+    }
+    if (fake_failing("available_modules")) {
+        return fake.fail_code;
+    }
+    // Like the real service: the networks of the unit, in the order of the type enum
+    for (communication_type_t type = COMM_TYPE_WIFI; type < COMM_TYPE_MAX && count < max_count; type++) {
+        if (fake.available_types & (1u << type)) {
+            memset(&types[count], 0, sizeof(types[count]));
+            types[count].type      = type;
+            types[count].available = AICAM_TRUE;
+            count++;
+        }
+    }
+    *actual_count = count;
+    return AICAM_OK;
 }
 
 aicam_bool_t communication_is_type_connected(communication_type_t type)
@@ -229,7 +250,7 @@ aicam_result_t communication_cellular_store_settings(const cellular_connection_s
 
 aicam_bool_t communication_cellular_is_available(void)
 {
-    return fake.cellular_available ? AICAM_TRUE : AICAM_FALSE;
+    return (fake.available_types & (1u << COMM_TYPE_CELLULAR)) ? AICAM_TRUE : AICAM_FALSE;
 }
 
 // ==================== netif manager, services ====================

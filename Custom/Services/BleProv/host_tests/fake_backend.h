@@ -32,7 +32,7 @@ typedef struct {
     uint32_t connected_types;                       ///< bit (1 << communication_type_t) per connected type
     bool sta_connected;
     char sta_ssid[NETIF_SSID_VALUE_SIZE];
-    bool cellular_available;
+    uint32_t available_types;                       ///< bit (1 << communication_type_t) per network the unit has
     cellular_connection_settings_t cellular;
     network_scan_result_t known_networks[FAKE_KNOWN_NETWORKS_MAX];
     uint32_t known_network_count;

@@ -74,13 +74,15 @@ CONFIG_SOURCES="test_config_main.c config_test_util.c test_caps.c test_info.c te
 test_scan.c test_get.c fake_backend.c fake_services.c ../ble_prov_config.c ../ct_prov_dispatch.c \
 $CTPROV_SRC harness.c $CJSON_DIR/cJSON.c"
 
-# SKU profile of the current build (every network interface enabled)
+# Every network interface of the firmware enabled: the fake unit then has
+# every network, Wi-Fi, cellular, HaLow and Ethernet
 # shellcheck disable=SC2086
 build_and_run test_config "" $CONFIG_SOURCES
 
-# The same suite on a Wi-Fi-only build: the sections the capabilities leave out
-# must be refused by config.set and comm.type. The firmware gets that build by
-# editing netif_manager.h; only its HaLow switch is a command-line define.
+# The same suite on a Wi-Fi-only build (the firmware gets that build by
+# editing netif_manager.h; only its HaLow switch is a command-line define).
+# The fake unit then has Wi-Fi alone: the other networks and comm stay
+# undeclared and config.set must refuse them.
 # shellcheck disable=SC2086
 build_and_run test_config_wifi_only "-DNETIF_WIFI_HALOW_IS_ENABLE=0 -DNETIF_4G_CAT1_IS_ENABLE=0 \
 -DNETIF_ETH_WAN_IS_ENABLE=0" $CONFIG_SOURCES

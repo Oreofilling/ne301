@@ -40,12 +40,37 @@ typedef struct {
     aicam_bool_t enable_roaming;
 } cellular_connection_settings_t;
 
+// Communication status of one network type
+typedef enum {
+    COMM_STATUS_UNAVAILABLE = 0,
+    COMM_STATUS_DISCONNECTED,
+    COMM_STATUS_CONNECTING,
+    COMM_STATUS_CONNECTED,
+    COMM_STATUS_ERROR,
+    COMM_STATUS_MAX
+} communication_status_t;
+
+/// @brief Communication type information structure
+typedef struct {
+    communication_type_t type;
+    communication_status_t status;
+    aicam_bool_t available;
+    aicam_bool_t is_default;
+    int32_t priority;
+    int32_t signal_strength;
+    char ip_addr[16];
+    char mac_addr[18];
+    char interface_name[16];
+} communication_type_info_t;
+
 typedef void (*wireless_scan_callback_t)(int recode, network_scan_result_t *scan_result);
 typedef void (*communication_switch_callback_t)(communication_type_t type, aicam_result_t result);
 
 communication_type_t communication_get_current_type(void);
 communication_type_t communication_get_preferred_type(void);
 aicam_bool_t communication_is_type_available(communication_type_t type);
+aicam_result_t communication_get_available_modules(communication_type_info_t *types, uint32_t max_count,
+                                                   uint32_t *actual_count);
 aicam_bool_t communication_is_type_connected(communication_type_t type);
 aicam_result_t communication_switch_type(communication_type_t type, communication_switch_callback_t callback);
 aicam_result_t communication_set_preferred_type(communication_type_t type);

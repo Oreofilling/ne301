@@ -1,6 +1,10 @@
 /*
- * communication.capabilities of ble_prov_config.c: the sections of this build
+ * communication.capabilities of ble_prov_config.c: the sections of this unit
  * and the promise the declaration makes to config.set.
+ *
+ * Which networks a unit has is what the communication service reports as
+ * available (fake.available_types). The build only bounds it: a build
+ * without the code for an interface never has that network.
  */
 #include <stdio.h>
 #include <string.h>
@@ -24,27 +28,36 @@ static const struct {
     {"webhook", PAYLOAD_WEBHOOK_ALL},
 };
 
-/// @brief The sections of the build, in declaration order.
+/// @brief The network sections, in declaration order.
 static const struct {
     const char *name;
-    const char *kind;
-    bool scannable;
+    communication_type_t type;
     const char *fields;    ///< comma separated
-} k_sections[] = {
-    {"wifi", "network", true, "ssid,password,bssid"},
-#if NETIF_4G_CAT1_IS_ENABLE
-    {"cellular", "network", false, "apn,username,password,pin,auth,roaming"},
-#endif
-#if NETIF_WIFI_HALOW_IS_ENABLE
-    {"halow", "network", false, "ssid,password,country"},
-#endif
-#if NETIF_ETH_WAN_IS_ENABLE
-    {"ethernet", "network", false, "ip_mode,ip,gateway,netmask"},
-#endif
-    {"comm", "selector", false, "type"},
-    {"mqtt", "service", false, "enable,host,port,client_id,username,password,tls,topic,qos"},
-    {"webhook", "service", false, "enable,url,secret"},
+} k_networks[] = {
+    {"wifi", COMM_TYPE_WIFI, "ssid,password,bssid"},
+    {"cellular", COMM_TYPE_CELLULAR, "apn,username,password,pin,auth,roaming"},
+    {"halow", COMM_TYPE_HALOW, "ssid,password,country"},
+    {"ethernet", COMM_TYPE_POE, "ip_mode,ip,gateway,netmask"},
 };
+
+#define NETWORK_COUNT (sizeof(k_networks) / sizeof(k_networks[0]))
+#define NETWORK_BIT(type) (1u << (type))
+
+/// @brief Which networks a unit has: none while the communication service
+///        reports none, Wi-Fi on its own, and Wi-Fi with each of the other
+///        modules.
+static const uint32_t k_units[] = {
+    0,
+    NETWORK_BIT(COMM_TYPE_WIFI),
+    NETWORK_BIT(COMM_TYPE_WIFI) | NETWORK_BIT(COMM_TYPE_CELLULAR),
+    NETWORK_BIT(COMM_TYPE_WIFI) | NETWORK_BIT(COMM_TYPE_HALOW),
+    NETWORK_BIT(COMM_TYPE_WIFI) | NETWORK_BIT(COMM_TYPE_POE),
+    NETWORK_BIT(COMM_TYPE_WIFI) | NETWORK_BIT(COMM_TYPE_CELLULAR) | NETWORK_BIT(COMM_TYPE_HALOW) |
+        NETWORK_BIT(COMM_TYPE_POE),
+};
+
+/// @brief Every section of the config schema.
+static const char *const k_schema_sections[] = {"wifi", "cellular", "halow", "ethernet", "comm", "mqtt", "webhook"};
 
 static const char *full_payload(const char *name)
 {
@@ -54,6 +67,36 @@ static const char *full_payload(const char *name)
         }
     }
     return NULL;
+}
+
+static bool has_network(communication_type_t type)
+{
+    return (fake.available_types & NETWORK_BIT(type)) != 0;
+}
+
+/// @brief How many networks the unit has.
+static unsigned network_count(void)
+{
+    unsigned count = 0;
+
+    for (size_t i = 0; i < NETWORK_COUNT; i++) {
+        count += has_network(k_networks[i].type) ? 1U : 0U;
+    }
+    return count;
+}
+
+/// @brief Whether the unit has more than one network to use.
+static bool has_a_choice(void)
+{
+    return network_count() >= 2U;
+}
+
+/// @brief Give the fake unit the networks of a scenario. What the build has
+///        no code for is left out.
+static void unit_is(size_t scenario)
+{
+    fake_reset();
+    fake.available_types &= k_units[scenario];
 }
 
 /// @brief Compare a comma separated field list with the declared one, in order.
@@ -76,31 +119,74 @@ static void expect_fields(const cJSON *section, const char *csv, const char *ctx
     CHECK(item == NULL, ctx, "no field is declared after %s", csv);
 }
 
-static void declares_the_sections_of_this_build(void)
+static void declares_each_network_the_unit_has(void)
 {
-    const char *ctx = "capabilities";
-    config_call_t call = caps_call();
-    size_t count = sizeof(k_sections) / sizeof(k_sections[0]);
+    const char *ctx = "capabilities.networks";
 
-    expect_ok(&call, ctx);
-    CHECK(cJSON_GetArraySize(item_of(call.data, "sections")) == (int)count, ctx, "%d sections declared",
-          cJSON_GetArraySize(item_of(call.data, "sections")));
-    for (size_t i = 0; i < count; i++) {
-        cJSON *section = caps_section(&call, k_sections[i].name);
-        cJSON *scannable = (section != NULL) ? item_of(section, "scannable") : NULL;
+    for (size_t scenario = 0; scenario < sizeof(k_units) / sizeof(k_units[0]); scenario++) {
+        config_call_t call;
+        unsigned expected = 0;
 
-        CHECK(section != NULL, ctx, "section %s is declared", k_sections[i].name);
-        if (section == NULL) {
-            continue;
+        unit_is(scenario);
+        expected = network_count();
+        call = caps_call();
+        expect_ok(&call, ctx);
+        for (size_t i = 0; i < NETWORK_COUNT; i++) {
+            cJSON *section = caps_section(&call, k_networks[i].name);
+            cJSON *scannable = (section != NULL) ? item_of(section, "scannable") : NULL;
+            bool present = has_network(k_networks[i].type);
+
+            // a network is declared when the unit has it, and only then
+            CHECK((section != NULL) == present, ctx, "unit 0x%X: %s is %sdeclared", k_units[scenario], k_networks[i].name,
+                  present ? "" : "not ");
+            if (section == NULL) {
+                continue;
+            }
+            CHECK(cJSON_IsTrue(item_of(section, "configurable")), ctx, "%s is configurable", k_networks[i].name);
+            CHECK(strcmp(item_of(section, "kind")->valuestring, "network") == 0, ctx, "kind of %s", k_networks[i].name);
+            CHECK(has_network(COMM_TYPE_WIFI) && (strcmp(k_networks[i].name, "wifi") == 0)
+                      ? (scannable != NULL && cJSON_IsTrue(scannable))
+                      : (scannable == NULL),
+                  ctx, "scannable flag of %s", k_networks[i].name);
+            expect_fields(section, k_networks[i].fields, ctx);
         }
-        CHECK(cJSON_IsTrue(item_of(section, "configurable")), ctx, "%s is configurable", k_sections[i].name);
-        CHECK(strcmp(item_of(section, "kind")->valuestring, k_sections[i].kind) == 0, ctx, "kind of %s",
-              k_sections[i].name);
-        CHECK(k_sections[i].scannable ? (scannable != NULL && cJSON_IsTrue(scannable)) : (scannable == NULL), ctx,
-              "scannable flag of %s", k_sections[i].name);
-        expect_fields(section, k_sections[i].fields, ctx);
+        // Nothing else but the services and, with a second network, the selector
+        CHECK((unsigned)cJSON_GetArraySize(item_of(call.data, "sections")) == expected + 2U + (has_a_choice() ? 1U : 0U),
+              ctx, "unit 0x%X: %d sections declared, want %u", k_units[scenario],
+              cJSON_GetArraySize(item_of(call.data, "sections")), expected + 2U + (has_a_choice() ? 1U : 0U));
+        CHECK(caps_section(&call, "mqtt") != NULL && caps_section(&call, "webhook") != NULL, ctx,
+              "unit 0x%X: the services are declared whatever the unit has", k_units[scenario]);
+        call_free(&call);
     }
-    call_free(&call);
+}
+
+static void declares_comm_only_when_a_second_network_can_be_chosen(void)
+{
+    const char *ctx = "capabilities.comm";
+
+    for (size_t scenario = 0; scenario < sizeof(k_units) / sizeof(k_units[0]); scenario++) {
+        config_call_t call;
+        cJSON *comm;
+
+        unit_is(scenario);
+        call = caps_call();
+        comm = caps_section(&call, "comm");
+        // With one network there is nothing to choose: the selector would
+        // offer networks the unit does not have
+        if (has_a_choice()) {
+            CHECK(comm != NULL, ctx, "unit 0x%X: comm is declared with %u networks", k_units[scenario], network_count());
+        } else {
+            CHECK(comm == NULL, ctx, "unit 0x%X: comm is not declared with %u network(s)", k_units[scenario],
+                  network_count());
+        }
+        if (comm != NULL) {
+            CHECK(cJSON_IsTrue(item_of(comm, "configurable")), ctx, "comm is configurable");
+            CHECK(strcmp(item_of(comm, "kind")->valuestring, "selector") == 0, ctx, "kind of comm");
+            CHECK(item_of(comm, "scannable") == NULL, ctx, "comm is not scannable");
+            expect_fields(comm, "type", ctx);
+        }
+        call_free(&call);
+    }
 }
 
 static void reports_the_active_network(void)
@@ -137,10 +223,11 @@ static void reports_the_active_network(void)
 
 static void agrees_with_the_golden_ne301_shape(void)
 {
-    // The vector holds the shape of the protocol documentation. This firmware
-    // declares everything it lists except webhook.header, and declares a
-    // configurable Ethernet section with static IP fields instead of a
-    // read-only one.
+    // The vector holds the shape of the protocol documentation, that of a
+    // unit with every module. This firmware declares everything it lists
+    // except webhook.header, and declares a configurable Ethernet section
+    // with static IP fields instead of a read-only one. A section belongs
+    // to the answer only when the unit has what it configures.
     const char *ctx = "env-resp-capabilities-ne301";
     cJSON *vector = harness_json_parse(k_env_resp_capabilities_ne301.json_text, ctx);
     config_call_t call = caps_call();
@@ -150,16 +237,16 @@ static void agrees_with_the_golden_ne301_shape(void)
         const char *name = item_of(documented, "name")->valuestring;
         cJSON *actual = caps_section(&call, name);
         const cJSON *field = NULL;
-
-        // a network section is only declared when the build has the interface
         bool expected = true;
 
         if (strcmp(name, "cellular") == 0) {
-            expected = (NETIF_4G_CAT1_IS_ENABLE != 0);
+            expected = has_network(COMM_TYPE_CELLULAR);
         } else if (strcmp(name, "halow") == 0) {
-            expected = (NETIF_WIFI_HALOW_IS_ENABLE != 0);
+            expected = has_network(COMM_TYPE_HALOW);
         } else if (strcmp(name, "ethernet") == 0) {
-            expected = (NETIF_ETH_WAN_IS_ENABLE != 0);
+            expected = has_network(COMM_TYPE_POE);
+        } else if (strcmp(name, "comm") == 0) {
+            expected = has_a_choice();
         }
         CHECK((actual != NULL) == expected, ctx, "section %s is %sdeclared", name, expected ? "" : "not ");
         if (actual == NULL) {
@@ -177,14 +264,11 @@ static void agrees_with_the_golden_ne301_shape(void)
 
     cJSON *ethernet = caps_section(&call, "ethernet");
 
-#if NETIF_ETH_WAN_IS_ENABLE
-    CHECK(ethernet != NULL && cJSON_IsTrue(item_of(ethernet, "configurable")), ctx, "ethernet is configurable");
+    CHECK((ethernet != NULL) == has_network(COMM_TYPE_POE), ctx, "ethernet is declared when the unit has it");
     if (ethernet != NULL) {
+        CHECK(cJSON_IsTrue(item_of(ethernet, "configurable")), ctx, "ethernet is configurable");
         expect_fields(ethernet, "ip_mode,ip,gateway,netmask", ctx);
     }
-#else
-    CHECK(ethernet == NULL, ctx, "no Ethernet interface: the section is not declared");
-#endif
     call_free(&call);
     cJSON_Delete(vector);
 }
@@ -218,95 +302,146 @@ static void accepts_every_field_it_declares(void)
 static void declared_networks_are_valid_comm_types(void)
 {
     const char *ctx = "comm.type";
-    config_call_t caps = caps_call();
-    cJSON *section = NULL;
 
-    cJSON_ArrayForEach(section, item_of(caps.data, "sections")) {
-        cJSON *kind = item_of(section, "kind");
+    for (size_t scenario = 0; scenario < sizeof(k_units) / sizeof(k_units[0]); scenario++) {
+        config_call_t caps;
+        cJSON *section = NULL;
 
-        if (!cJSON_IsString(kind) || strcmp(kind->valuestring, "network") != 0) {
+        unit_is(scenario);
+        // with one network there is no comm section to switch with
+        if (!has_a_choice()) {
             continue;
         }
-        char json[80];
+        caps = caps_call();
+        cJSON_ArrayForEach(section, item_of(caps.data, "sections")) {
+            cJSON *kind = item_of(section, "kind");
 
-        snprintf(json, sizeof(json), "{\"comm\":{\"type\":\"%s\"}}", item_of(section, "name")->valuestring);
-        config_call_t set = set_call(json, ctx);
+            if (!cJSON_IsString(kind) || strcmp(kind->valuestring, "network") != 0) {
+                continue;
+            }
+            char json[80];
 
-        expect_ok(&set, json);
-        call_free(&set);
+            snprintf(json, sizeof(json), "{\"comm\":{\"type\":\"%s\"}}", item_of(section, "name")->valuestring);
+            config_call_t set = set_call(json, ctx);
+
+            expect_ok(&set, json);
+            call_free(&set);
+        }
+        call_free(&caps);
     }
-    call_free(&caps);
 }
 
-/// @brief Every section of the config schema.
-static const char *const k_schema_sections[] = {"wifi", "cellular", "halow", "ethernet", "comm", "mqtt", "webhook"};
+static void declares_no_network_when_the_service_cannot_say(void)
+{
+    const char *ctx = "capabilities.service";
+    char json[400];
+    config_call_t caps;
+
+    // The communication service cannot say which networks the unit has
+    fake.fail_code = AICAM_ERROR_NOT_INITIALIZED;
+    snprintf(fake.fail_token, sizeof(fake.fail_token), "available_modules");
+    caps = caps_call();
+
+    expect_ok(&caps, ctx);
+    for (size_t i = 0; i < NETWORK_COUNT; i++) {
+        CHECK(caps_section(&caps, k_networks[i].name) == NULL, ctx, "%s is not declared", k_networks[i].name);
+    }
+    CHECK(caps_section(&caps, "comm") == NULL, ctx, "comm is not declared");
+    CHECK(caps_section(&caps, "mqtt") != NULL && caps_section(&caps, "webhook") != NULL, ctx, "the services are declared");
+    call_free(&caps);
+
+    // and nothing that needs a network can be written (the fault is a
+    // one-shot in the fake: the service still cannot say)
+    snprintf(fake.fail_token, sizeof(fake.fail_token), "available_modules");
+    snprintf(json, sizeof(json), "{\"wifi\":%s}", PAYLOAD_WIFI_ALL);
+    config_call_t set = set_call(json, ctx);
+
+    expect_error(&set, CTPROV_ERR_SECTION_NOT_SUPPORTED, ctx);
+    call_free(&set);
+    CHECK(calls_total() == 0, ctx, "the refused section reached the device services");
+}
 
 static void declares_exactly_the_writable_sections(void)
 {
-    config_call_t caps = caps_call();
+    const char *ctx = "declared sections";
 
-    for (size_t i = 0; i < sizeof(k_schema_sections) / sizeof(k_schema_sections[0]); i++) {
-        const char *name = k_schema_sections[i];
-        char json[400];
+    for (size_t scenario = 0; scenario < sizeof(k_units) / sizeof(k_units[0]); scenario++) {
+        config_call_t caps;
 
-        snprintf(json, sizeof(json), "{\"%s\":%s}", name, full_payload(name));
-        config_call_t set = set_call(json, name);
+        unit_is(scenario);
+        caps = caps_call();
+        for (size_t i = 0; i < sizeof(k_schema_sections) / sizeof(k_schema_sections[0]); i++) {
+            const char *name = k_schema_sections[i];
+            char json[400];
 
-        // a section the capabilities leave out cannot be written, and vice versa
-        if (caps_section(&caps, name) != NULL) {
-            expect_ok(&set, name);
-        } else {
-            expect_error(&set, CTPROV_ERR_SECTION_NOT_SUPPORTED, name);
-            CHECK(calls_total() == 0, name, "the refused section reached the device services");
+            snprintf(json, sizeof(json), "{\"%s\":%s}", name, full_payload(name));
+            config_call_t set = set_call(json, name);
+
+            // a section the capabilities leave out cannot be written, and vice versa
+            if (caps_section(&caps, name) != NULL) {
+                expect_ok(&set, name);
+            } else {
+                expect_error(&set, CTPROV_ERR_SECTION_NOT_SUPPORTED, name);
+                CHECK(calls_total() == 0, ctx, "unit 0x%X: the refused section %s reached the device services",
+                      k_units[scenario], name);
+            }
+            call_free(&set);
+            unit_is(scenario);
         }
-        call_free(&set);
-        fake_reset();
+        call_free(&caps);
     }
-    call_free(&caps);
 }
 
-static void comm_type_accepts_the_declared_networks_only(void)
+static void comm_type_takes_the_networks_of_the_unit_only(void)
 {
     const char *ctx = "comm.type";
-    static const char *const networks[] = {"wifi", "cellular", "halow", "ethernet"};
     // spellings outside the list of config schema section 7
     static const char *const aliases[] = {"wlan", "hw", "4g", "lte", "poe", "eth", "WiFi", ""};
-    config_call_t caps = caps_call();
 
-    for (size_t i = 0; i < sizeof(networks) / sizeof(networks[0]); i++) {
-        char json[64];
+    for (size_t scenario = 0; scenario < sizeof(k_units) / sizeof(k_units[0]); scenario++) {
+        for (size_t i = 0; i < NETWORK_COUNT; i++) {
+            char json[64];
 
-        snprintf(json, sizeof(json), "{\"comm\":{\"type\":\"%s\"}}", networks[i]);
-        config_call_t set = set_call(json, ctx);
+            unit_is(scenario);
+            snprintf(json, sizeof(json), "{\"comm\":{\"type\":\"%s\"}}", k_networks[i].name);
+            config_call_t set = set_call(json, ctx);
 
-        // only a network section of this build can be switched to
-        if (caps_section(&caps, networks[i]) != NULL) {
-            expect_ok(&set, json);
-            CHECK(calls_total() == 1, json, "one preferred type stored");
-        } else {
-            expect_error(&set, CTPROV_ERR_INVALID_ARGUMENT, json);
-            CHECK(calls_total() == 0, json, "nothing stored");
+            if (!has_a_choice()) {
+                // nothing to choose from: the section itself is not declared
+                expect_error(&set, CTPROV_ERR_SECTION_NOT_SUPPORTED, json);
+            } else if (has_network(k_networks[i].type)) {
+                expect_ok(&set, json);
+                CHECK(calls_total() == 1, json, "one preferred type stored");
+            } else {
+                // a network the unit does not have cannot be switched to
+                expect_error(&set, CTPROV_ERR_INVALID_ARGUMENT, json);
+                CHECK(calls_total() == 0, json, "nothing stored for a network the unit does not have");
+            }
+            call_free(&set);
         }
-        call_free(&set);
-        fake_reset();
     }
+    unit_is(0);
     for (size_t i = 0; i < sizeof(aliases) / sizeof(aliases[0]); i++) {
         char json[64];
 
         snprintf(json, sizeof(json), "{\"comm\":{\"type\":\"%s\"}}", aliases[i]);
         config_call_t set = set_call(json, ctx);
 
-        expect_error(&set, CTPROV_ERR_INVALID_ARGUMENT, json);
+        expect_error(&set, has_a_choice() ? CTPROV_ERR_INVALID_ARGUMENT : CTPROV_ERR_SECTION_NOT_SUPPORTED, json);
         call_free(&set);
     }
     CHECK(calls_total() == 0, ctx, "no alias reached the device services");
-    call_free(&caps);
 }
 
 void test_caps(void)
 {
     fake_reset();
-    declares_the_sections_of_this_build();
+    declares_each_network_the_unit_has();
+    fake_reset();
+    declares_comm_only_when_a_second_network_can_be_chosen();
+    fake_reset();
+    declares_no_network_when_the_service_cannot_say();
+    fake_reset();
     reports_the_active_network();
     fake_reset();
     agrees_with_the_golden_ne301_shape();
@@ -314,7 +449,7 @@ void test_caps(void)
     accepts_every_field_it_declares();
     fake_reset();
     declared_networks_are_valid_comm_types();
-    fake_reset();
     declares_exactly_the_writable_sections();
-    comm_type_accepts_the_declared_networks_only();
+    comm_type_takes_the_networks_of_the_unit_only();
+    fake_reset();
 }

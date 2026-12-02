@@ -157,6 +157,10 @@ static void service_sections_apply_immediately(void)
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
         fake_reset();
 
+        // comm is a section of a unit with a second network to choose from
+        if (!section_declared(section_of_json(rows[i].json))) {
+            continue;
+        }
         config_call_t call = set_call(rows[i].json, "apply hint");
 
         expect_ok(&call, "apply hint");
@@ -445,7 +449,10 @@ static void answers_busy_while_an_apply_is_running(void)
 static void repeated_requests_store_the_same_thing(void)
 {
     const char *ctx = "config.set idempotent";
-    const char *json = "{\"wifi\":" WIFI_SSID_ONLY ",\"comm\":{\"type\":\"wifi\"}}";
+    // comm comes along when the unit has a second network to choose from
+    const bool with_comm = section_declared("comm");
+    const char *json = with_comm ? "{\"wifi\":" WIFI_SSID_ONLY ",\"comm\":{\"type\":\"wifi\"}}"
+                                 : "{\"wifi\":" WIFI_SSID_ONLY "}";
     config_call_t first = set_call(json, ctx);
     char *first_text = harness_json_print(first.data, ctx);
     config_call_t second = set_call(json, ctx);
@@ -455,7 +462,7 @@ static void repeated_requests_store_the_same_thing(void)
     expect_ok(&second, ctx);
     CHECK(first_text != NULL && second_text != NULL && strcmp(first_text, second_text) == 0, ctx,
           "both answers are equal");
-    CHECK(fake_call_count("store_wifi") == 2 && fake_call_count("set_preferred_type 1") == 2, ctx,
+    CHECK(fake_call_count("store_wifi") == 2 && fake_call_count("set_preferred_type 1") == (with_comm ? 2U : 0U), ctx,
           "both requests were stored");
     CHECK(fake.known_network_count == 1, ctx, "one known network afterwards");
     cJSON_free(first_text);

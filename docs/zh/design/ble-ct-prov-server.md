@@ -54,9 +54,17 @@ D2C 的客户端特征配置描述符也是开放的，客户端可以先订阅�
 应答 `session.close` 之后设备断开链路。能力报告的应答是
 `communication.capabilities.result`，其余应答都是 `<操作>.result`。
 
-构建声明哪些节，跟着网络接口走（`netif_manager.h` 里的 `NETIF_*_IS_ENABLE`）。
-对能力报告里没有的节下发 `config.set`，应答 `SECTION_NOT_SUPPORTED`；`comm.type`
-只接受 `wifi`、`cellular`、`halow`、`ethernet`，而且必须是本构建有的接口。
+声明哪些网络节，看设备实际有哪些模块，不看固件编译时开了哪些接口：
+通讯服务在模块起来之后才把对应网络报告为可用
+（`communication_get_available_modules()`），没有模块的网络不声明。`config.set`
+按同一个判断收节：对能力报告里没有的节应答 `SECTION_NOT_SUPPORTED`，`comm.type`
+只接受这台设备有的网络。`comm` 节只在可用网络达到两种时才声明；只有一种
+网络时没有可选项。
+
+模块要等初始化完成才算存在，开机后可能需要一段时间；通讯服务最多等 30 秒就
+决定先连哪个网络。能力报告是每次请求现算的：模块起来之前的请求不会列出它，
+之后的请求会。客户端如果一次连接只读一遍能力报告，这次会话里就不会提供
+该模块。
 
 请求的 JSON 嵌套不超过 8 层才会被解析，更深的请求以 `protocol.error`
 （`INVALID_MESSAGE`）应答。协议本身只需要 3 层，黄金向量最深是 5 层。

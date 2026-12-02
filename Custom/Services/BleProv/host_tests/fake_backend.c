@@ -169,6 +169,20 @@ void fake_reset(void)
     fake.upload_protocol = UPLOAD_PROTO_WEBHOOK;
     fake_copy_text(fake.webhook.auth_type, sizeof(fake.webhook.auth_type), "none");
     fake.mqtt.base_config.port = 1883;
+
+    // A unit with every module the build has code for: the communication
+    // service reports Wi-Fi as available always, the others once their
+    // module is up, and never a network the build leaves out
+    fake.available_types = 1u << COMM_TYPE_WIFI;
+#if NETIF_4G_CAT1_IS_ENABLE
+    fake.available_types |= 1u << COMM_TYPE_CELLULAR;
+#endif
+#if NETIF_WIFI_HALOW_IS_ENABLE
+    fake.available_types |= 1u << COMM_TYPE_HALOW;
+#endif
+#if NETIF_ETH_WAN_IS_ENABLE
+    fake.available_types |= 1u << COMM_TYPE_POE;
+#endif
 }
 
 uint32_t fake_call_count(const char *token)
